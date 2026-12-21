@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight, BarChart3, Check, ChevronRight, CircleCheck,
-  FileText, Gauge, Menu, MessageSquareText, Mic2, Sparkles,
+  FileText, Gauge, Menu, MessageSquareText, Mic2, Sparkles, LogOut, UserRound,
   Target, TrendingUp, X
 } from 'lucide-react';
 import './styles.css';
@@ -29,7 +30,7 @@ const steps = [
 ];
 
 function Logo() {
-  return <a className="logo" href="#top" aria-label="MockMate home"><span className="logo-mark"><span /></span><span>MockMate</span></a>;
+  return <Link className="logo" to="/" aria-label="MockMate home"><span className="logo-mark"><span /></span><span>MockMate</span></Link>;
 }
 
 function ScoreRing({ score = 82, size = 'large' }) {
@@ -74,7 +75,7 @@ function MiniReport() {
   );
 }
 
-function App() {
+function LandingPage() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
@@ -94,7 +95,8 @@ function App() {
             <a href="#how" onClick={() => setMenuOpen(false)}>How it works</a>
             <a href="#features" onClick={() => setMenuOpen(false)}>Features</a>
             <a href="#report" onClick={() => setMenuOpen(false)}>Sample report</a>
-            <a href="#waitlist" className="button button-small" onClick={() => setMenuOpen(false)}>Join the waitlist <ArrowRight size={15} /></a>
+            <Link to="/login" onClick={() => setMenuOpen(false)}>Log in</Link>
+            <Link to="/signup" className="button button-small" onClick={() => setMenuOpen(false)}>Create account <ArrowRight size={15} /></Link>
           </div>
           <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle menu">{menuOpen ? <X /> : <Menu />}</button>
         </nav>
@@ -107,7 +109,7 @@ function App() {
             <h1>Practice interviews.<br />Get real feedback.<br /><em>Walk in ready.</em></h1>
             <p className="hero-text">Question banks tell you what might come up. MockMate shows you how well you’re answering—with clear scores and specific feedback on your content and delivery.</p>
             <div className="hero-actions">
-              <a href="#waitlist" className="button">Get early access <ArrowRight size={17} /></a>
+              <Link to="/signup" className="button">Create your account <ArrowRight size={17} /></Link>
               <a href="#how" className="text-link">See how it works <span>↓</span></a>
             </div>
             <div className="micro-proof"><span><Check size={14} /> Role-specific practice</span><span><Check size={14} /> Voice & text</span><span><Check size={14} /> Actionable feedback</span></div>
@@ -171,4 +173,69 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+async function api(path, options = {}) {
+  const response = await fetch(`/api${path}`, { credentials: 'include', ...options,
+    headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const error = new Error(typeof body.detail === 'string' ? body.detail : 'Please check the fields and try again.');
+    error.status = response.status;
+    error.detail = body.detail;
+    throw error;
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+function AuthLayout({ title, subtitle, children, footer }) {
+  return <main className="auth-page"><div className="auth-card"><div className="auth-logo"><Logo /></div><span className="section-label">MOCKMATE ACCOUNT</span><h1>{title}</h1><p className="auth-subtitle">{subtitle}</p>{children}<p className="auth-footer">{footer}</p></div></main>;
+}
+
+function SignupPage() {
+  const navigate = useNavigate();
+  const [values, setValues] = useState({ name: '', surname: '', email: '', password: '', profession: '' });
+  const [errors, setErrors] = useState({});
+  const [busy, setBusy] = useState(false);
+  const update = (event) => setValues({ ...values, [event.target.name]: event.target.value });
+  async function submit(event) {
+    event.preventDefault(); setErrors({}); setBusy(true);
+    try { await api('/auth/signup', { method: 'POST', body: JSON.stringify(values) }); navigate('/dashboard'); }
+    catch (error) {
+      if (error.status === 422) {
+        const fields = {};
+        for (const issue of error.detail || []) { const key = issue.loc?.at(-1); if (key) fields[key] = issue.msg; }
+        setErrors(fields);
+      } else setErrors({ form: error.message });
+    } finally { setBusy(false); }
+  }
+  const fields = [['name', 'First name', 'text'], ['surname', 'Surname', 'text'], ['email', 'Email address', 'email'], ['password', 'Password', 'password'], ['profession', 'Profession', 'text']];
+  return <AuthLayout title="Create your account" subtitle="Start getting ready for the interviews ahead." footer={<>Already have an account? <Link to="/login">Log in</Link></>}>
+    <form className="auth-form" onSubmit={submit} noValidate>{fields.map(([name, label, type]) => <label key={name}>{label}<input name={name} type={type} value={values[name]} onChange={update} required autoComplete={name === 'password' ? 'new-password' : name === 'email' ? 'email' : 'on'} minLength={name === 'password' ? 8 : undefined} maxLength={{ name: 50, surname: 50, password: 128, profession: 100 }[name]} aria-invalid={Boolean(errors[name])} />{errors[name] && <small className="field-error">{errors[name]}</small>}</label>)}
+      {errors.form && <p className="form-error" role="alert">{errors.form}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'} <ArrowRight size={16} /></button>
+    </form>
+  </AuthLayout>;
+}
+
+function LoginPage() {
+  const navigate = useNavigate(); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  async function submit(event) { event.preventDefault(); setError(''); setBusy(true); try { await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); navigate('/dashboard'); } catch (err) { setError(err.status === 401 ? 'Email or password is incorrect.' : err.message); } finally { setBusy(false); } }
+  return <AuthLayout title="Welcome back" subtitle="Log in to continue your interview practice." footer={<>New to MockMate? <Link to="/signup">Create an account</Link></>}>
+    <form className="auth-form" onSubmit={submit}><label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'} <ArrowRight size={16} /></button></form>
+  </AuthLayout>;
+}
+
+function DashboardPage() {
+  const [user, setUser] = useState(null); const [loading, setLoading] = useState(true); const [failed, setFailed] = useState(false); const [loggingOut, setLoggingOut] = useState(false); const navigate = useNavigate();
+  useEffect(() => { let active = true; api('/users/me').then(profile => { if (active) setUser(profile); }).catch(err => { if (active) { if (err.status === 401) navigate('/login', { replace: true }); else setFailed(true); } }).finally(() => active && setLoading(false)); return () => { active = false; }; }, [navigate]);
+  async function logout() { setLoggingOut(true); try { await api('/auth/logout', { method: 'POST' }); } finally { navigate('/login', { replace: true }); } }
+  if (loading) return <div className="dashboard-state">Loading your dashboard…</div>;
+  if (failed) return <div className="dashboard-state">We couldn’t load your profile. <button onClick={() => window.location.reload()}>Try again</button></div>;
+  if (!user) return null;
+  return <div className="dashboard-page"><header className="dashboard-nav"><div className="container dashboard-nav-inner"><Link to="/" className="logo"><span className="logo-mark"><span /></span><span>MockMate</span></Link><button className="logout-button" onClick={logout} disabled={loggingOut}><LogOut size={16} /> {loggingOut ? 'Logging out…' : 'Log out'}</button></div></header><main className="container dashboard-content"><span className="section-label">YOUR DASHBOARD</span><h1>Welcome, {user.name}.</h1><p className="dashboard-lead">Your next interview starts with a little practice.</p><div className="dashboard-grid"><section className="profile-card"><div className="dashboard-card-heading"><div className="dashboard-icon"><UserRound size={20} /></div><div><span className="eyebrow">YOUR PROFILE</span><h2>Account details</h2></div></div><dl><div><dt>Full name</dt><dd>{user.name} {user.surname}</dd></div><div><dt>Email</dt><dd>{user.email}</dd></div><div><dt>Profession</dt><dd>{user.profession}</dd></div></dl></section><section className="start-card"><span className="section-label">PRACTICE, WHEN YOU’RE READY</span><h2>Build confidence one answer at a time.</h2><p>Mock interviews are coming soon. We’ll let you know when practice opens.</p><button className="button" disabled>Start mock interview <span className="coming-soon">Coming soon</span></button></section></div><section className="past-card"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Past interviews</h2></div><div className="empty-interviews"><div><FileText size={20} /></div><strong>No interviews yet</strong><p>Your completed practice sessions will appear here.</p></div></section></main></div>;
+}
+
+function App() {
+  const location = useLocation();
+  return <Routes><Route path="/" element={<LandingPage />} /><Route path="/signup" element={<SignupPage />} /><Route path="/login" element={<LoginPage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="*" element={<Navigate to="/" replace state={{ from: location.pathname }} />} /></Routes>;
+}
+
+createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);
