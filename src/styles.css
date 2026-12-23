@@ -181,6 +181,11 @@ footer { background:#112f39; color:white; border-top:1px solid rgba(255,255,255,
 .auth-form input { width:100%; min-height:46px; border:1px solid #cfd9d5; border-radius:7px; padding:0 13px; color:var(--ink); outline:none; background:#fff; }
 .auth-form input:focus { border-color:var(--teal); box-shadow:0 0 0 3px rgba(31,78,95,.1); }
 .auth-form input[aria-invalid="true"] { border-color:#b84343; }
+.password-field { position:relative; display:block; }
+.password-field input { padding-right:48px; }
+.password-toggle { position:absolute; top:50%; right:5px; transform:translateY(-50%); width:36px; height:36px; display:grid; place-items:center; border:0; border-radius:6px; background:transparent; color:#647477; cursor:pointer; }
+.password-toggle:hover { color:var(--teal); background:#f0f5f2; }
+.password-toggle:focus-visible { outline:2px solid var(--teal); outline-offset:1px; }
 .field-error,.form-error { color:#a33131; font-size:12px; margin:0; }
 .auth-submit { width:100%; margin-top:5px; }
 .auth-submit:disabled { opacity:.65; cursor:wait; transform:none; }

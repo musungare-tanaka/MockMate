@@ -4,7 +4,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate 
 import {
   ArrowRight, BarChart3, Check, ChevronRight, CircleCheck,
   FileText, Gauge, Menu, MessageSquareText, Mic2, Sparkles, LogOut, UserRound,
-  Target, TrendingUp, X
+  Target, TrendingUp, X, Eye, EyeOff
 } from 'lucide-react';
 import './styles.css';
 
@@ -178,7 +178,19 @@ async function api(path, options = {}) {
     headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers } });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    const error = new Error(typeof body.detail === 'string' ? body.detail : 'Please check the fields and try again.');
+    const fallbackMessages = {
+      409: 'An account with this email already exists. Try logging in instead.',
+      422: 'Some account details are invalid. Check the highlighted fields.',
+      429: 'Too many signup attempts. Please wait a minute and try again.',
+      502: 'The backend could not be reached. Check that the API server is running.',
+      503: 'The account service is temporarily unavailable. Please try again shortly.'
+    };
+    const message = typeof body.detail === 'string'
+      ? body.detail
+      : fallbackMessages[response.status] || (response.status >= 500
+        ? 'The server could not create your account. Check the backend terminal for details.'
+        : 'The request could not be completed. Please review your details and try again.');
+    const error = new Error(message);
     error.status = response.status;
     error.detail = body.detail;
     throw error;
@@ -195,31 +207,36 @@ function SignupPage() {
   const [values, setValues] = useState({ name: '', surname: '', email: '', password: '', profession: '' });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const update = (event) => setValues({ ...values, [event.target.name]: event.target.value });
   async function submit(event) {
     event.preventDefault(); setErrors({}); setBusy(true);
     try { await api('/auth/signup', { method: 'POST', body: JSON.stringify(values) }); navigate('/dashboard'); }
     catch (error) {
+      if (!error.status && error instanceof TypeError) {
+        setErrors({ form: 'Could not reach the backend. Confirm it is running at http://127.0.0.1:8000 and try again.' });
+        return;
+      }
       if (error.status === 422) {
         const fields = {};
         for (const issue of error.detail || []) { const key = issue.loc?.at(-1); if (key) fields[key] = issue.msg; }
-        setErrors(fields);
+        setErrors(Object.keys(fields).length ? fields : { form: error.message });
       } else setErrors({ form: error.message });
     } finally { setBusy(false); }
   }
   const fields = [['name', 'First name', 'text'], ['surname', 'Surname', 'text'], ['email', 'Email address', 'email'], ['password', 'Password', 'password'], ['profession', 'Profession', 'text']];
   return <AuthLayout title="Create your account" subtitle="Start getting ready for the interviews ahead." footer={<>Already have an account? <Link to="/login">Log in</Link></>}>
-    <form className="auth-form" onSubmit={submit} noValidate>{fields.map(([name, label, type]) => <label key={name}>{label}<input name={name} type={type} value={values[name]} onChange={update} required autoComplete={name === 'password' ? 'new-password' : name === 'email' ? 'email' : 'on'} minLength={name === 'password' ? 8 : undefined} maxLength={{ name: 50, surname: 50, password: 128, profession: 100 }[name]} aria-invalid={Boolean(errors[name])} />{errors[name] && <small className="field-error">{errors[name]}</small>}</label>)}
+    <form className="auth-form" onSubmit={submit} noValidate>{fields.map(([name, label, type]) => <label key={name}>{label}{name === 'password' ? <span className="password-field"><input name={name} type={showPassword ? 'text' : 'password'} value={values[name]} onChange={update} required autoComplete="new-password" minLength={8} maxLength={128} aria-invalid={Boolean(errors[name])} /><button className="password-toggle" type="button" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span> : <input name={name} type={type} value={values[name]} onChange={update} required autoComplete={name === 'email' ? 'email' : 'on'} maxLength={{ name: 50, surname: 50, profession: 100 }[name]} aria-invalid={Boolean(errors[name])} />}{errors[name] && <small className="field-error">{errors[name]}</small>}</label>)}
       {errors.form && <p className="form-error" role="alert">{errors.form}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Creating account…' : 'Create account'} <ArrowRight size={16} /></button>
     </form>
   </AuthLayout>;
 }
 
 function LoginPage() {
-  const navigate = useNavigate(); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const navigate = useNavigate(); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [showPassword, setShowPassword] = useState(false);
   async function submit(event) { event.preventDefault(); setError(''); setBusy(true); try { await api('/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }); navigate('/dashboard'); } catch (err) { setError(err.status === 401 ? 'Email or password is incorrect.' : err.message); } finally { setBusy(false); } }
   return <AuthLayout title="Welcome back" subtitle="Log in to continue your interview practice." footer={<>New to MockMate? <Link to="/signup">Create an account</Link></>}>
-    <form className="auth-form" onSubmit={submit}><label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'} <ArrowRight size={16} /></button></form>
+    <form className="auth-form" onSubmit={submit}><label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label><label>Password<span className="password-field"><input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required /><button className="password-toggle" type="button" onClick={() => setShowPassword(visible => !visible)} aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></label>{error && <p className="form-error" role="alert">{error}</p>}<button className="button auth-submit" disabled={busy}>{busy ? 'Logging in…' : 'Log in'} <ArrowRight size={16} /></button></form>
   </AuthLayout>;
 }
 
