@@ -19,3 +19,11 @@ def get_user_by_id(session: Session, user_id: UUID) -> User | None:
 def add_user(session: Session, user: User) -> None:
     """Add a user to the current unit of work."""
     session.add(user)
+
+
+def update_account(session: Session, user: User, updates: dict[str, object]) -> User:
+    """Apply profile changes to a user and return the tracked user."""
+    for field, value in updates.items():
+        setattr(user, field, value)
+    session.add(user)
+    return user

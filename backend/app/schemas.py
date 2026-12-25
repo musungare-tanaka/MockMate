@@ -44,3 +44,23 @@ class UserProfile(BaseModel):
     profession: str
     created_at: datetime
     updated_at: datetime
+
+
+class UpdateAccountRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=50)
+    surname: str = Field(min_length=1, max_length=50)
+    email: EmailStr
+    profession: str = Field(min_length=2, max_length=100)
+
+    @field_validator("name", "surname", "profession")
+    @classmethod
+    def trim_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("This field is required")
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def lowercase_email(cls, value: str) -> str:
+        return value.lower()
