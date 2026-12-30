@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, BarChart3, Check, ChevronRight, CircleCheck,
+  ArrowRight, ArrowLeft, BarChart3, Check, ChevronRight, CircleCheck,
   FileText, Gauge, Menu, MessageSquareText, Mic2, Sparkles, LogOut, UserRound,
   Target, TrendingUp, X, Eye, EyeOff
 } from 'lucide-react';
@@ -263,13 +263,136 @@ function DashboardPage() {
       </div>
       {accountOpen && <section className="profile-card account-popover"><div className="dashboard-card-heading"><div className="dashboard-icon"><UserRound size={20} /></div><div><span className="eyebrow">YOUR PROFILE</span><h2>Account details</h2></div></div>{editingProfile ? <form className="profile-edit-form" onSubmit={saveProfile}><div className="profile-edit-grid">{[['name', 'First name', 'text'], ['surname', 'Surname', 'text'], ['email', 'Email address', 'email'], ['profession', 'Profession', 'text']].map(([key, label, type]) => <label key={key}>{label}<input type={type} value={profileValues[key]} onChange={event => setProfileValues({ ...profileValues, [key]: event.target.value })} required maxLength={{ name: 50, surname: 50, profession: 100 }[key]} /></label>)}</div>{profileError && <p className="form-error" role="alert">{profileError}</p>}<div className="profile-edit-actions"><button className="button" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save changes'}</button><button className="profile-cancel" type="button" onClick={() => { setEditingProfile(false); setProfileError(''); }}>Cancel</button></div></form> : <><dl><div><dt>Full name</dt><dd>{user.name} {user.surname}</dd></div><div><dt>Email</dt><dd>{user.email}</dd></div><div><dt>Profession</dt><dd>{user.profession}</dd></div></dl><button className="profile-edit-button" onClick={startEditing}>Edit account details</button>{profileSuccess && <p className="profile-success" role="status">{profileSuccess}</p>}</>}<div className="account-popover-footer"><button className="logout-button" onClick={logout} disabled={loggingOut}><LogOut size={16} /> {loggingOut ? 'Logging out…' : 'Log out'}</button></div></section>}
     </div></header>
-    <main className="container dashboard-content"><span className="section-label">YOUR DASHBOARD</span><h1>Welcome, {user.name}.</h1><p className="dashboard-lead">Your next interview starts with a little practice.</p><div className="dashboard-grid dashboard-grid-single"><section className="start-card"><span className="section-label">PRACTICE, WHEN YOU’RE READY</span><h2>Build confidence one answer at a time.</h2><p>Mock interviews are coming soon. We’ll let you know when practice opens.</p><button className="button" disabled>Start mock interview <span className="coming-soon">Coming soon</span></button></section></div><section className="past-card"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Past interviews</h2></div><div className="empty-interviews"><div><FileText size={20} /></div><strong>No interviews yet</strong><p>Your completed practice sessions will appear here.</p></div></section></main>
+    <main className="container dashboard-content"><span className="section-label">YOUR DASHBOARD</span><h1>Welcome, {user.name}.</h1><p className="dashboard-lead">Your next interview starts with a little practice.</p><div className="dashboard-grid dashboard-grid-single"><section className="start-card"><span className="section-label">PRACTICE, WHEN YOU’RE READY</span><h2>Build confidence one answer at a time.</h2><p>Start a practice session and record your answer to a sample interview question.</p><Link className="button" to="/interview">Start interview session <ArrowRight size={16} /></Link></section></div><section className="past-card"><div><span className="eyebrow">YOUR ACTIVITY</span><h2>Past interviews</h2></div><div className="empty-interviews"><div><FileText size={20} /></div><strong>No interviews yet</strong><p>Recordings are available only during the session and aren’t saved here.</p></div></section></main>
+  </div>;
+}
+
+function InterviewPage() {
+  const navigate = useNavigate();
+  const [loading, setLoading] = useState(true);
+  const [checkingFailed, setCheckingFailed] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [audioUrl, setAudioUrl] = useState('');
+  const [error, setError] = useState('');
+  const recorderRef = React.useRef(null);
+  const streamRef = React.useRef(null);
+  const chunksRef = React.useRef([]);
+  const audioUrlRef = React.useRef('');
+  const mountedRef = React.useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    let active = true;
+    api('/users/me').catch(err => {
+      if (!active) return;
+      if (err.status === 401) navigate('/login', { replace: true });
+      else setCheckingFailed(true);
+    }).finally(() => active && setLoading(false));
+    return () => {
+      active = false;
+      mountedRef.current = false;
+      if (recorderRef.current?.state === 'recording') {
+        recorderRef.current.onstop = null;
+        recorderRef.current.stop();
+      }
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    };
+  }, [navigate]);
+
+  function clearPlayback() {
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioUrlRef.current = '';
+    setAudioUrl('');
+  }
+
+  async function startRecording() {
+    setError('');
+    clearPlayback();
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError('Audio recording is not supported by this browser. Try a recent version of Chrome, Edge, Firefox, or Safari.');
+      return;
+    }
+    setStarting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      streamRef.current = stream;
+      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(type => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      chunksRef.current = [];
+      recorder.ondataavailable = event => {
+        if (event.data.size) chunksRef.current.push(event.data);
+      };
+      recorder.onerror = () => setError('Recording ran into a problem. Please try again.');
+      recorder.onstop = () => {
+        stream.getTracks().forEach(track => track.stop());
+        if (streamRef.current === stream) streamRef.current = null;
+        if (!mountedRef.current) return;
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        chunksRef.current = [];
+        if (blob.size) {
+          const nextUrl = URL.createObjectURL(blob);
+          audioUrlRef.current = nextUrl;
+          setAudioUrl(nextUrl);
+        } else {
+          setError('No audio was captured. Check your microphone and try again.');
+        }
+        setRecording(false);
+      };
+      recorderRef.current = recorder;
+      recorder.start();
+      setRecording(true);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      streamRef.current?.getTracks().forEach(track => track.stop());
+      streamRef.current = null;
+      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+        setError('Microphone access was blocked. Allow microphone access in your browser settings, then try again.');
+      } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
+        setError('No microphone was found. Connect a microphone and try again.');
+      } else {
+        setError('Could not start recording. Check your microphone and try again.');
+      }
+    } finally {
+      if (mountedRef.current) setStarting(false);
+    }
+  }
+
+  function stopRecording() {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop();
+  }
+
+  if (loading) return <div className="dashboard-state">Checking your session…</div>;
+  if (checkingFailed) return <div className="dashboard-state">We couldn’t check your account. <button onClick={() => window.location.reload()}>Try again</button></div>;
+  return <div className="dashboard-page">
+    <header className="dashboard-nav"><div className="container dashboard-nav-inner"><Link to="/" className="logo"><span className="logo-mark"><span /></span><span>MockMate</span></Link><Link className="interview-back" to="/dashboard"><ArrowLeft size={16} /> Dashboard</Link></div></header>
+    <main className="container interview-content">
+      <span className="section-label">PRACTICE SESSION</span>
+      <h1>Interview session</h1>
+      <p className="dashboard-lead">Answer the sample question out loud. Your recording stays in this browser session.</p>
+      <section className="interview-card">
+        <span className="eyebrow">QUESTION 1</span>
+        <h2>Tell me about a challenge you faced and how you handled it.</h2>
+        <p>Take a moment to think, then record your answer when you’re ready.</p>
+        <div className={`recording-status ${recording ? 'is-recording' : ''}`} role="status"><span />{recording ? 'Recording in progress' : audioUrl ? 'Assessment stopped' : 'Microphone is off'}</div>
+        {error && <p className="recording-error" role="alert">{error}</p>}
+        <div className="recording-actions">
+          {recording ? <button className="button stop-recording" onClick={stopRecording}><span className="stop-square" /> Stop assessment</button> : <button className="button" onClick={startRecording} disabled={starting}>{starting ? 'Starting microphone…' : <><Mic2 size={17} /> Start assessment</>}</button>}
+        </div>
+        {audioUrl && <div className="playback-panel"><strong>Your recording</strong><audio controls src={audioUrl}>Your browser does not support audio playback.</audio></div>}
+      </section>
+    </main>
   </div>;
 }
 
 function App() {
   const location = useLocation();
-  return <Routes><Route path="/" element={<LandingPage />} /><Route path="/signup" element={<SignupPage />} /><Route path="/login" element={<LoginPage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="*" element={<Navigate to="/" replace state={{ from: location.pathname }} />} /></Routes>;
+  return <Routes><Route path="/" element={<LandingPage />} /><Route path="/signup" element={<SignupPage />} /><Route path="/login" element={<LoginPage />} /><Route path="/dashboard" element={<DashboardPage />} /><Route path="/interview" element={<InterviewPage />} /><Route path="*" element={<Navigate to="/" replace state={{ from: location.pathname }} />} /></Routes>;
 }
 
 createRoot(document.getElementById('root')).render(<BrowserRouter><App /></BrowserRouter>);
